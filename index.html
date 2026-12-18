@@ -304,7 +304,6 @@
       padding: 12px 10px;
     }
 
-    /* Maximum of 2 columns (rows along the vertical wall) of Mac files */
     .files-grid {
       display: none;
       grid-auto-flow: column;
@@ -322,7 +321,6 @@
       grid-template-columns: repeat(2, 66px);
     }
 
-    /* Authentic macOS Finder File Tile — NO BOUNCE / NO MOVEMENT */
     .mac-file {
       width: 66px;
       padding: 6px 4px;
@@ -405,7 +403,6 @@
       border-color: var(--accent);
     }
 
-    /* File Inspector / Preview Popover (Opens to the left of right bar) */
     .file-popover {
       width: min(335px, calc(100vw - 180px));
       background: var(--glass-panel);
@@ -603,7 +600,6 @@
 
   <!-- ==================== RIGHT FINDER FILES BAR ==================== -->
   <div class="right-wrapper" id="rightWrapper">
-    <!-- File Inspector / Color Customizer Popover -->
     <div class="file-popover" id="filePopover">
       <div class="pop-header" style="margin-bottom: 0;">
         <div>
@@ -615,7 +611,6 @@
       <div id="filePopBody" style="display:flex; flex-direction:column; gap:12px;"></div>
     </div>
 
-    <!-- Vertical Mac File Shelf (Starts empty as just a + pill; max 2 columns) -->
     <aside class="right-bar" id="rightBar" aria-label="Finder Files Shelf">
       <div class="files-grid" id="filesGrid"></div>
       <div class="bar-divider" id="rightDivider" style="display:none;"></div>
@@ -787,8 +782,8 @@
     rightWrapper.addEventListener('mouseenter', () => clearTimeout(rightCloseTimer));
     rightWrapper.addEventListener('mouseleave', scheduleRightClose);
 
-    // --- 4. IndexedDB Storage for Finder Files (Starts Completely Empty) ---
-    const MAX_FILES = 12; // 2 columns x 6 rows
+    // --- 4. IndexedDB Storage for Finder Files ---
+    const MAX_FILES = 12;
     const MAC_TAG_COLORS = [
       { name: 'Blue', hex: '#3b82f6' },
       { name: 'Red', hex: '#ef4444' },
@@ -799,7 +794,7 @@
       { name: 'Graphite', hex: '#64748b' }
     ];
 
-    let shelfFiles = [];
+    window.shelfFiles = [];
     let db = null;
 
     function initFilesDB() {
@@ -823,7 +818,7 @@
       const store = tx.objectStore('files');
       const getAll = store.getAll();
       getAll.onsuccess = () => {
-        shelfFiles = (getAll.result || []).sort((a, b) => a.addedAt - b.addedAt);
+        window.shelfFiles = (getAll.result || []).sort((a, b) => a.addedAt - b.addedAt);
         renderFilesGrid();
       };
     }
@@ -861,14 +856,14 @@
       const divider = document.getElementById('rightDivider');
       const addBtn = document.getElementById('addFinderFileBtn');
 
-      const hasFiles = shelfFiles.length > 0;
+      const hasFiles = window.shelfFiles.length > 0;
       rightBar.classList.toggle('has-files', hasFiles);
       grid.classList.toggle('visible', hasFiles);
-      grid.classList.toggle('two-cols', shelfFiles.length > 6);
-      divider.style.display = hasFiles && shelfFiles.length < MAX_FILES ? 'block' : 'none';
-      addBtn.style.display = shelfFiles.length >= MAX_FILES ? 'none' : 'grid';
+      grid.classList.toggle('two-cols', window.shelfFiles.length > 6);
+      divider.style.display = hasFiles && window.shelfFiles.length < MAX_FILES ? 'block' : 'none';
+      addBtn.style.display = window.shelfFiles.length >= MAX_FILES ? 'none' : 'grid';
 
-      grid.innerHTML = shelfFiles.map((file) => `
+      grid.innerHTML = window.shelfFiles.map((file) => `
         <div class="mac-file ${selectedFileId === file.id ? 'selected' : ''}"
              title="${file.name}"
              onmouseenter="openFileInspector('${file.id}')"
@@ -884,7 +879,7 @@
       selectedFileId = id;
       renderFilesGrid();
 
-      const file = shelfFiles.find(f => f.id === id);
+      const file = window.shelfFiles.find(f => f.id === id);
       if (!file) return;
 
       document.getElementById('filePopTitle').textContent = file.name;
@@ -935,7 +930,7 @@
     }
 
     function setFileColor(id, hex) {
-      const file = shelfFiles.find(f => f.id === id);
+      const file = window.shelfFiles.find(f => f.id === id);
       if (!file) return;
       file.color = hex;
       saveFileToDB(file);
@@ -943,35 +938,17 @@
     }
 
     function setFileFolderPath(id, pathVal) {
-      const file = shelfFiles.find(f => f.id === id);
+      const file = window.shelfFiles.find(f => f.id === id);
       if (!file) return;
       file.folderPath = pathVal.trim();
       saveFileToDB(file);
     }
 
-    // Simplified direct Finder open trigger (uses file:// URL scheme or Shortcuts URL without triggering an unknown-app download dialog)
+    // Fallback stub (overridden by finder-bridge.js)
     function openInFinder(id) {
-      const file = shelfFiles.find(f => f.id === id);
-      if (!file) return;
-
-      // Clean folder path if user entered one (e.g. ~/Documents/Class -> /Users/.../Documents/Class)
-      let targetPath = (file.folderPath || '').trim();
-      if (targetPath) {
-        if (targetPath.startsWith('~')) {
-          // Strip leading ~ for relative fallback or open via Shortcuts if configured
-          targetPath = targetPath.replace(/^~\/?/, '');
-          window.location.href = `shortcuts://run-shortcut?name=Open%20in%20Finder&input=text&text=${encodeURIComponent(targetPath)}`;
-          return;
-        }
-        const cleanUrl = targetPath.startsWith('file://')
-          ? targetPath
-          : `file://${targetPath.startsWith('/') ? '' : '/'}${encodeURI(targetPath)}`;
-        window.location.href = cleanUrl;
-        return;
+      if (typeof window.openInFinder === 'function' && window.openInFinder !== openInFinder) {
+        window.openInFinder(id);
       }
-
-      // Default: open Finder directly using Apple's x-apple.finder / file scheme without downloading an unassociated blob
-      window.location.href = 'file:///';
     }
 
     function relinkFromFinder(id) {
@@ -981,7 +958,7 @@
       tempInput.onchange = (e) => {
         isUploading = false;
         const f = e.target.files[0];
-        const existing = shelfFiles.find(item => item.id === id);
+        const existing = window.shelfFiles.find(item => item.id === id);
         if (!f || !existing) return;
         const parts = f.name.split('.');
         existing.name = f.name;
@@ -1000,7 +977,7 @@
     }
 
     function removeStoredFile(id) {
-      shelfFiles = shelfFiles.filter(f => f.id !== id);
+      window.shelfFiles = window.shelfFiles.filter(f => f.id !== id);
       deleteFileFromDB(id);
       selectedFileId = null;
       filePopover.classList.remove('open');
@@ -1016,7 +993,7 @@
 
     const finderFileInput = document.getElementById('finderFileInput');
     document.getElementById('addFinderFileBtn').addEventListener('click', () => {
-      if (shelfFiles.length >= MAX_FILES) return;
+      if (window.shelfFiles.length >= MAX_FILES) return;
       isUploading = true;
       finderFileInput.click();
       window.addEventListener('focus', () => {
@@ -1030,7 +1007,7 @@
     finderFileInput.addEventListener('change', (e) => {
       isUploading = false;
       const picked = Array.from(e.target.files || []);
-      const remainingSlots = MAX_FILES - shelfFiles.length;
+      const remainingSlots = MAX_FILES - window.shelfFiles.length;
       const toAdd = picked.slice(0, remainingSlots);
 
       toAdd.forEach((f, i) => {
@@ -1039,7 +1016,7 @@
         const sizeStr = f.size < 1024 * 1024
           ? `${Math.max(1, Math.round(f.size / 1024))} KB`
           : `${(f.size / (1024 * 1024)).toFixed(1)} MB`;
-        const defaultColor = MAC_TAG_COLORS[(shelfFiles.length + i) % MAC_TAG_COLORS.length].hex;
+        const defaultColor = MAC_TAG_COLORS[(window.shelfFiles.length + i) % MAC_TAG_COLORS.length].hex;
 
         const fileObj = {
           id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -1051,7 +1028,7 @@
           folderPath: '',
           blob: f
         };
-        shelfFiles.push(fileObj);
+        window.shelfFiles.push(fileObj);
         saveFileToDB(fileObj);
       });
 
@@ -1320,5 +1297,6 @@
       renderWidgetContent('focus');
     }
   </script>
+  <script src="finder-bridge.js"></script>
 </body>
 </html>
