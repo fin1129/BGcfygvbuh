@@ -1,0 +1,1238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Personal OS — Interactive Wallpaper</title>
+  <style>
+    :root {
+      --bg-fallback: radial-gradient(circle at 25% 25%, #1e293b 0%, #0f172a 48%, #020617 100%);
+      --glass-bg: rgba(14, 17, 24, 0.64);
+      --glass-panel: rgba(14, 17, 24, 0.84);
+      --glass-border: rgba(255, 255, 255, 0.14);
+      --glass-highlight: rgba(255, 255, 255, 0.28);
+      --text-main: #f8fafc;
+      --text-muted: rgba(248, 250, 252, 0.68);
+      --text-dim: rgba(248, 250, 252, 0.42);
+      --accent: #60a5fa;
+      --green: #34d399;
+      --red: #f87171;
+      --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.62);
+      --shadow-pill: 0 10px 30px rgba(0, 0, 0, 0.42);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg-fallback);
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    .vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle at center, transparent 55%, rgba(0, 0, 0, 0.36) 100%);
+      transition: background 0.3s ease;
+    }
+
+    /* Top-Left Lockscreen Clock */
+    .clock-hero {
+      position: fixed;
+      top: 40px;
+      left: 34px;
+      z-index: 10;
+      text-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
+      transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
+      pointer-events: none;
+    }
+
+    body.left-bar-visible .clock-hero {
+      transform: translateX(64px);
+    }
+
+    .clock-time {
+      font-size: clamp(44px, 5.2vw, 72px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .clock-sub {
+      margin-top: 8px;
+      font-size: 14.5px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.88);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Invisible Screen Edge Sensors */
+    .left-edge-sensor {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 14px;
+      height: 100vh;
+      z-index: 40;
+    }
+
+    .right-edge-sensor {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 14px;
+      height: 100vh;
+      z-index: 40;
+    }
+
+    /* ==================== LEFT DOCK ==================== */
+    .side-wrapper {
+      position: fixed;
+      top: 50%;
+      left: 14px;
+      transform: translateY(-50%) translateX(-130%);
+      opacity: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.28s ease;
+    }
+
+    body.left-bar-visible .side-wrapper {
+      transform: translateY(-50%) translateX(0);
+      opacity: 1;
+    }
+
+    .side-bar {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 8px;
+      border-radius: 999px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(26px) saturate(145%);
+      -webkit-backdrop-filter: blur(26px) saturate(145%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--shadow-pill);
+    }
+
+    .bar-divider {
+      width: 22px;
+      height: 1px;
+      background: rgba(255, 255, 255, 0.14);
+      margin: 2px 0;
+    }
+
+    .bar-btn {
+      position: relative;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-main);
+      font-size: 17px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .bar-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      transform: scale(1.08);
+    }
+
+    .bar-btn.active {
+      background: rgba(255, 255, 255, 0.20);
+      border-color: var(--glass-highlight);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+    }
+
+    .badge {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      background: var(--accent);
+      color: #090d16;
+      font-size: 9.5px;
+      font-weight: 800;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+    }
+
+    /* Slide-Out Widget Card (Left) */
+    .popover {
+      width: min(410px, calc(100vw - 95px));
+      max-height: 76vh;
+      background: var(--glass-panel);
+      backdrop-filter: blur(30px) saturate(150%);
+      -webkit-backdrop-filter: blur(30px) saturate(150%);
+      border: 1px solid var(--glass-highlight);
+      border-radius: 22px;
+      padding: 20px;
+      box-shadow: var(--shadow-lg);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      animation: slideOutRight 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .popover.open {
+      display: flex;
+    }
+
+    @keyframes slideOutRight {
+      from { opacity: 0; transform: translateX(-14px) scale(0.97); }
+      to { opacity: 1; transform: translateX(0) scale(1); }
+    }
+
+    @keyframes slideOutLeft {
+      from { opacity: 0; transform: translateX(14px) scale(0.97); }
+      to { opacity: 1; transform: translateX(0) scale(1); }
+    }
+
+    .pop-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      flex-shrink: 0;
+    }
+
+    .pop-eyebrow {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+
+    .pop-title {
+      font-size: 15.5px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .close-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: none;
+      color: var(--text-muted);
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 13px;
+      display: grid;
+      place-items: center;
+    }
+
+    .close-btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+      color: #fff;
+    }
+
+    .scroll-area {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      padding-right: 2px;
+    }
+
+    /* ==================== RIGHT FINDER SHELF BAR ==================== */
+    .right-wrapper {
+      position: fixed;
+      top: 50%;
+      right: 14px;
+      transform: translateY(-50%) translateX(130%);
+      opacity: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.28s ease;
+    }
+
+    body.right-bar-visible .right-wrapper {
+      transform: translateY(-50%) translateX(0);
+      opacity: 1;
+    }
+
+    .right-bar {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 10px;
+      border-radius: 26px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(26px) saturate(145%);
+      -webkit-backdrop-filter: blur(26px) saturate(145%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--shadow-pill);
+      max-height: 82vh;
+    }
+
+    /* Maximum of 2 vertical columns (rows along the vertical wall) of Mac files */
+    .files-grid {
+      display: grid;
+      grid-auto-flow: column;
+      grid-template-rows: repeat(6, auto);
+      grid-template-columns: repeat(1, 66px);
+      gap: 8px 6px;
+      justify-items: center;
+    }
+
+    .files-grid.two-cols {
+      grid-template-columns: repeat(2, 66px);
+    }
+
+    /* Authentic macOS Finder File Tile */
+    .mac-file {
+      width: 66px;
+      padding: 6px 4px;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      transition: background 0.16s ease, transform 0.16s ease;
+      position: relative;
+    }
+
+    .mac-file:hover {
+      background: rgba(255, 255, 255, 0.14);
+      transform: translateY(-2px);
+    }
+
+    .mac-file.selected {
+      background: rgba(255, 255, 255, 0.22);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+    }
+
+    .mac-doc-icon {
+      width: 38px;
+      height: 46px;
+      position: relative;
+      filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
+    }
+
+    .mac-doc-ext {
+      position: absolute;
+      bottom: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 8px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #fff;
+      text-transform: uppercase;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+      max-width: 32px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .mac-file-name {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--text-main);
+      text-align: center;
+      width: 100%;
+      line-height: 1.2;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+    }
+
+    .right-bar-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .add-file-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #fff;
+      font-size: 19px;
+      font-weight: 500;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .add-file-btn:hover {
+      background: var(--accent);
+      color: #090d16;
+      border-color: var(--accent);
+      transform: scale(1.08);
+    }
+
+    /* File Inspector / Preview Popover (Opens to the left of right bar) */
+    .file-popover {
+      width: min(320px, calc(100vw - 180px));
+      background: var(--glass-panel);
+      backdrop-filter: blur(30px) saturate(150%);
+      -webkit-backdrop-filter: blur(30px) saturate(150%);
+      border: 1px solid var(--glass-highlight);
+      border-radius: 22px;
+      padding: 18px;
+      box-shadow: var(--shadow-lg);
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+      animation: slideOutLeft 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .file-popover.open {
+      display: flex;
+    }
+
+    .color-swatches {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+
+    .swatch:hover {
+      transform: scale(1.14);
+    }
+
+    .swatch.active {
+      border-color: #fff;
+      transform: scale(1.15);
+    }
+
+    .file-meta-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .file-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .file-actions .action-btn {
+      flex: 1;
+      text-align: center;
+    }
+
+    /* ==================== WIDGET INTERNALS ==================== */
+    .cal-nav { display: flex; align-items: center; gap: 4px; }
+    .cal-btn { background: rgba(255, 255, 255, 0.08); border: none; color: #fff; width: 24px; height: 24px; border-radius: 6px; cursor: pointer; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; gap: 3px; font-size: 11.5px; margin-bottom: 12px; }
+    .cal-day-name { color: var(--text-dim); font-size: 10px; font-weight: 600; padding-bottom: 4px; }
+    .cal-date { padding: 6px 0; border-radius: 8px; color: var(--text-dim); }
+    .cal-date.current-month { color: var(--text-main); }
+    .cal-date.today { background: var(--accent); color: #090d16; font-weight: 700; }
+    .agenda-box { border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+    .agenda-row { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+    .agenda-time { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+    .row-card {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.055);
+      border: 1px solid rgba(255, 255, 255, 0.07); text-decoration: none; color: inherit;
+      transition: background 0.15s ease;
+    }
+    .row-card:hover { background: rgba(255, 255, 255, 0.12); }
+    .row-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .avatar { width: 30px; height: 30px; border-radius: 9px; background: rgba(255, 255, 255, 0.1); display: grid; place-items: center; font-size: 12px; font-weight: 600; flex-shrink: 0; }
+    .row-title { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row-sub { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pos { color: var(--green); font-weight: 600; font-size: 12.5px; }
+    .neg { color: var(--red); font-weight: 600; font-size: 12.5px; }
+
+    .todo-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.055); font-size: 13px; }
+    .todo-label { display: flex; align-items: center; gap: 10px; cursor: pointer; flex: 1; }
+    .todo-label input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+    .todo-row.done span { text-decoration: line-through; color: var(--text-dim); }
+    .del-btn { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 13px; padding: 2px 6px; }
+    .del-btn:hover { color: var(--red); }
+    .add-form { display: flex; gap: 8px; margin-top: 6px; }
+    .add-form input { flex: 1; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 10px; padding: 8px 12px; color: #fff; font-size: 12.5px; outline: none; }
+    .add-form button { background: var(--accent); color: #090d16; border: none; border-radius: 10px; padding: 0 14px; font-weight: 600; font-size: 12px; cursor: pointer; }
+
+    .links-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .link-tile { display: flex; align-items: center; justify-content: space-between; padding: 11px 13px; border-radius: 12px; background: rgba(255, 255, 255, 0.055); border: 1px solid rgba(255, 255, 255, 0.07); text-decoration: none; color: #fff; font-size: 13px; font-weight: 500; transition: background 0.15s ease; }
+    .link-tile:hover { background: rgba(255, 255, 255, 0.13); }
+    .link-tile span { font-size: 9px; color: var(--text-muted); letter-spacing: 0.06em; }
+
+    /* Settings Panel */
+    .setting-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.055); border: 1px solid rgba(255, 255, 255, 0.07); }
+    .setting-info { display: flex; flex-direction: column; gap: 2px; }
+    .setting-name { font-size: 13px; font-weight: 500; }
+    .setting-desc { font-size: 11px; color: var(--text-muted); }
+
+    .action-btn {
+      background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #fff; padding: 7px 12px; border-radius: 9px; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; white-space: nowrap; transition: background 0.15s ease;
+    }
+    .action-btn:hover { background: rgba(255, 255, 255, 0.22); }
+    .action-btn.primary { background: var(--accent); color: #090d16; border-color: var(--accent); }
+    .action-btn.primary:hover { filter: brightness(1.08); }
+    .action-btn.danger:hover { background: rgba(248, 113, 113, 0.25); border-color: var(--red); color: #fecaca; }
+
+    /* Toggle Switch */
+    .switch { position: relative; display: inline-block; width: 42px; height: 24px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; cursor: pointer; inset: 0; background-color: rgba(255, 255, 255, 0.16); border-radius: 999px; transition: 0.25s; }
+    .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: #fff; border-radius: 50%; transition: 0.25s; }
+    input:checked + .slider { background-color: var(--accent); }
+    input:checked + .slider:before { transform: translateX(18px); }
+
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 4px; }
+  </style>
+</head>
+<body class="left-bar-visible right-bar-visible">
+  <div class="vignette" id="vignette"></div>
+  <input type="file" id="bgInput" accept="image/*" hidden />
+  <input type="file" id="finderFileInput" multiple hidden />
+
+  <!-- Minimal Lockscreen Clock -->
+  <header class="clock-hero">
+    <div class="clock-time" id="clockTime">12:00</div>
+    <div class="clock-sub">
+      <span id="greeting">Good morning</span>
+      <span>•</span>
+      <span id="clockDate">Friday, Dec 18</span>
+    </div>
+  </header>
+
+  <!-- Edge Hotzone Triggers -->
+  <div class="left-edge-sensor" id="leftEdgeSensor"></div>
+  <div class="right-edge-sensor" id="rightEdgeSensor"></div>
+
+  <!-- ==================== LEFT DOCK ==================== -->
+  <div class="side-wrapper" id="sideWrapper">
+    <nav class="side-bar" aria-label="Personal OS Sidebar">
+      <button class="bar-btn" data-widget="schedule" title="Schedule">📅</button>
+      <button class="bar-btn" data-widget="focus" title="Focus Checklist">
+        <span>✓</span>
+        <span class="badge" id="todoBadge">3</span>
+      </button>
+      <button class="bar-btn" data-widget="inbox" title="Inbox">✉</button>
+      <button class="bar-btn" data-widget="watch" title="Watch Next">▶</button>
+      <button class="bar-btn" data-widget="market" title="Market Watch">📈</button>
+      <button class="bar-btn" data-widget="links" title="Quick Links">⌘</button>
+
+      <div class="bar-divider"></div>
+
+      <button class="bar-btn" data-widget="settings" title="Wallpaper & Bar Settings">⚙️</button>
+    </nav>
+
+    <div class="popover" id="popover">
+      <div class="pop-header">
+        <div>
+          <div class="pop-eyebrow" id="popEyebrow">Widget</div>
+          <div class="pop-title" id="popTitle">Details</div>
+        </div>
+        <button class="close-btn" id="closePopoverBtn" title="Close">✕</button>
+      </div>
+      <div id="popBody" class="scroll-area"></div>
+    </div>
+  </div>
+
+  <!-- ==================== RIGHT FINDER FILES BAR ==================== -->
+  <div class="right-wrapper" id="rightWrapper">
+    <!-- File Inspector / Color Customizer Popover -->
+    <div class="file-popover" id="filePopover">
+      <div class="pop-header" style="margin-bottom: 0;">
+        <div>
+          <div class="pop-eyebrow">Finder Quick File</div>
+          <div class="pop-title" id="filePopTitle">Document</div>
+        </div>
+        <button class="close-btn" id="closeFilePopoverBtn" title="Close">✕</button>
+      </div>
+      <div id="filePopBody" style="display:flex; flex-direction:column; gap:12px;"></div>
+    </div>
+
+    <!-- Vertical Mac File Shelf (Max 2 Columns) -->
+    <aside class="right-bar" aria-label="Finder Files Shelf">
+      <div class="files-grid" id="filesGrid"></div>
+      <div class="bar-divider"></div>
+      <div class="right-bar-controls">
+        <button class="add-file-btn" id="addFinderFileBtn" title="Add file from Finder (Max 12 files / 2 rows)">＋</button>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    // --- 1. Live Clock & Greeting ---
+    function updateClock() {
+      const now = new Date();
+      const h = now.getHours();
+      const greet = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+      document.getElementById('greeting').textContent = greet;
+
+      const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+      document.getElementById('clockTime').textContent = timeStr;
+      document.getElementById('clockDate').textContent = dateStr;
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // --- 2. Wallpaper & Contrast State ---
+    const bgInput = document.getElementById('bgInput');
+    const vignette = document.getElementById('vignette');
+    const contrastLabels = ['Edge Vignette', 'Soft Dim', 'Clear (Off)'];
+    const contrastModes = [
+      'radial-gradient(circle at center, transparent 55%, rgba(0, 0, 0, 0.36) 100%)',
+      'rgba(0, 0, 0, 0.32)',
+      'transparent'
+    ];
+    let contrastIdx = parseInt(localStorage.getItem('personal_os_contrast') || '0', 10);
+    vignette.style.background = contrastModes[contrastIdx];
+
+    function applySavedWallpaper() {
+      const saved = localStorage.getItem('personal_os_bg');
+      if (saved) document.body.style.backgroundImage = `url(${saved})`;
+    }
+
+    let isUploading = false;
+
+    bgInput.addEventListener('change', (e) => {
+      isUploading = false;
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const maxW = 2880;
+          const scale = Math.min(1, maxW / img.width);
+          canvas.width = img.width * scale;
+          canvas.height = img.height * scale;
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+          try { localStorage.setItem('personal_os_bg', dataUrl); } catch (err) {}
+          document.body.style.backgroundImage = `url(${dataUrl})`;
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    function cycleContrast() {
+      contrastIdx = (contrastIdx + 1) % contrastModes.length;
+      localStorage.setItem('personal_os_contrast', contrastIdx);
+      vignette.style.background = contrastModes[contrastIdx];
+      if (activeWidget === 'settings') renderWidgetContent('settings');
+    }
+
+    function resetWallpaper() {
+      localStorage.removeItem('personal_os_bg');
+      document.body.style.backgroundImage = '';
+    }
+    applySavedWallpaper();
+
+    // --- 3. Left & Right Bar Visibility + Edge Triggers ---
+    let leftBarAlwaysShown = localStorage.getItem('personal_os_bar_pinned') !== 'false';
+    let rightBarAlwaysShown = localStorage.getItem('personal_os_right_bar_pinned') !== 'false';
+    let activeWidget = null;
+    let selectedFileIdx = null;
+    let leftCloseTimer = null;
+    let rightCloseTimer = null;
+
+    const sideWrapper = document.getElementById('sideWrapper');
+    const leftEdgeSensor = document.getElementById('leftEdgeSensor');
+    const popover = document.getElementById('popover');
+    const barButtons = document.querySelectorAll('.bar-btn');
+
+    const rightWrapper = document.getElementById('rightWrapper');
+    const rightEdgeSensor = document.getElementById('rightEdgeSensor');
+    const filePopover = document.getElementById('filePopover');
+
+    function showLeftBar() {
+      clearTimeout(leftCloseTimer);
+      document.body.classList.add('left-bar-visible');
+    }
+
+    function closeLeftAll() {
+      activeWidget = null;
+      popover.classList.remove('open');
+      barButtons.forEach(btn => btn.classList.remove('active'));
+      if (!leftBarAlwaysShown) document.body.classList.remove('left-bar-visible');
+    }
+
+    function scheduleLeftClose() {
+      clearTimeout(leftCloseTimer);
+      leftCloseTimer = setTimeout(() => {
+        if (isUploading) return;
+        if (!sideWrapper.matches(':hover') && !leftEdgeSensor.matches(':hover')) {
+          closeLeftAll();
+        }
+      }, 280);
+    }
+
+    function showRightBar() {
+      clearTimeout(rightCloseTimer);
+      document.body.classList.add('right-bar-visible');
+    }
+
+    function closeRightAll() {
+      selectedFileIdx = null;
+      filePopover.classList.remove('open');
+      renderFilesGrid();
+      if (!rightBarAlwaysShown) document.body.classList.remove('right-bar-visible');
+    }
+
+    function scheduleRightClose() {
+      clearTimeout(rightCloseTimer);
+      rightCloseTimer = setTimeout(() => {
+        if (isUploading) return;
+        if (!rightWrapper.matches(':hover') && !rightEdgeSensor.matches(':hover')) {
+          closeRightAll();
+        }
+      }, 280);
+    }
+
+    function toggleLeftBarMode(checked) {
+      leftBarAlwaysShown = checked;
+      localStorage.setItem('personal_os_bar_pinned', checked);
+      if (leftBarAlwaysShown) document.body.classList.add('left-bar-visible');
+    }
+
+    function toggleRightBarMode(checked) {
+      rightBarAlwaysShown = checked;
+      localStorage.setItem('personal_os_right_bar_pinned', checked);
+      if (rightBarAlwaysShown) {
+        document.body.classList.add('right-bar-visible');
+      } else if (!rightWrapper.matches(':hover')) {
+        document.body.classList.remove('right-bar-visible');
+      }
+    }
+
+    document.body.classList.toggle('left-bar-visible', leftBarAlwaysShown);
+    document.body.classList.toggle('right-bar-visible', rightBarAlwaysShown);
+
+    document.addEventListener('mousemove', (e) => {
+      if (!leftBarAlwaysShown && e.clientX <= 10) showLeftBar();
+      if (!rightBarAlwaysShown && e.clientX >= window.innerWidth - 10) showRightBar();
+    });
+
+    leftEdgeSensor.addEventListener('mouseenter', showLeftBar);
+    sideWrapper.addEventListener('mouseenter', () => clearTimeout(leftCloseTimer));
+    sideWrapper.addEventListener('mouseleave', scheduleLeftClose);
+
+    rightEdgeSensor.addEventListener('mouseenter', showRightBar);
+    rightWrapper.addEventListener('mouseenter', () => clearTimeout(rightCloseTimer));
+    rightWrapper.addEventListener('mouseleave', scheduleRightClose);
+
+    // --- 4. Right Bar: Mac Finder Files (Max 2 Columns = 12 files) ---
+    const MAX_FILES = 12; // 2 columns x 6 rows
+    const MAC_TAG_COLORS = [
+      { name: 'Blue', hex: '#3b82f6' },
+      { name: 'Red', hex: '#ef4444' },
+      { name: 'Orange', hex: '#f97316' },
+      { name: 'Yellow', hex: '#eab308' },
+      { name: 'Green', hex: '#22c55e' },
+      { name: 'Purple', hex: '#a855f7' },
+      { name: 'Graphite', hex: '#64748b' }
+    ];
+
+    const defaultFiles = [
+      { name: 'SYSC2006_Notes.pdf', ext: 'PDF', color: '#ef4444', size: '1.4 MB', dataUrl: null },
+      { name: 'Design_Brief.docx', ext: 'DOCX', color: '#3b82f6', size: '420 KB', dataUrl: null },
+      { name: 'Budget_2026.xlsx', ext: 'XLSX', color: '#22c55e', size: '185 KB', dataUrl: null }
+    ];
+
+    let shelfFiles = JSON.parse(localStorage.getItem('personal_os_finder_files')) || defaultFiles;
+
+    function saveFiles() {
+      try {
+        localStorage.setItem('personal_os_finder_files', JSON.stringify(shelfFiles));
+      } catch (e) {
+        // Fallback if large file exceeds localStorage quota: save metadata without large dataUrl
+        const slim = shelfFiles.map(f => ({ ...f, dataUrl: f.dataUrl && f.dataUrl.length < 300000 ? f.dataUrl : null }));
+        try { localStorage.setItem('personal_os_finder_files', JSON.stringify(slim)); } catch (_) {}
+      }
+    }
+
+    function getMacDocSVG(color, ext) {
+      return `
+        <div class="mac-doc-icon">
+          <svg viewBox="0 0 40 48" width="38" height="46" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M4 5C4 2.79086 5.79086 1 8 1H25L36 12V43C36 45.2091 34.2091 47 32 47H8C5.79086 47 4 45.2091 4 43V5Z" fill="#f8fafc"/>
+            <path d="M25 1L36 12H28C26.3431 12 25 10.6569 25 9V1Z" fill="#cbd5e1"/>
+            <rect x="7" y="29" width="26" height="13" rx="3.5" fill="${color}"/>
+            <rect x="9" y="16" width="18" height="2.2" rx="1.1" fill="#94a3b8" opacity="0.55"/>
+            <rect x="9" y="21" width="22" height="2.2" rx="1.1" fill="#94a3b8" opacity="0.55"/>
+          </svg>
+          <span class="mac-doc-ext">${ext || 'FILE'}</span>
+        </div>
+      `;
+    }
+
+    function renderFilesGrid() {
+      const grid = document.getElementById('filesGrid');
+      const addBtn = document.getElementById('addFinderFileBtn');
+
+      // Switch to 2 columns once there are more than 6 files (max 12 files = 2 full rows/columns)
+      grid.classList.toggle('two-cols', shelfFiles.length > 6);
+      addBtn.style.display = shelfFiles.length >= MAX_FILES ? 'none' : 'grid';
+
+      grid.innerHTML = shelfFiles.map((file, idx) => `
+        <div class="mac-file ${selectedFileIdx === idx ? 'selected' : ''}"
+             title="${file.name} (Hover or click to customize/open)"
+             onmouseenter="openFileInspector(${idx})"
+             onclick="openFileInspector(${idx})">
+          ${getMacDocSVG(file.color, file.ext)}
+          <div class="mac-file-name">${file.name}</div>
+        </div>
+      `).join('');
+    }
+
+    function openFileInspector(idx) {
+      clearTimeout(rightCloseTimer);
+      selectedFileIdx = idx;
+      renderFilesGrid();
+
+      const file = shelfFiles[idx];
+      if (!file) return;
+
+      document.getElementById('filePopTitle').textContent = file.name;
+      const body = document.getElementById('filePopBody');
+
+      const swatchesHtml = MAC_TAG_COLORS.map(c => `
+        <button class="swatch ${file.color.toLowerCase() === c.hex.toLowerCase() ? 'active' : ''}"
+                style="background:${c.hex};"
+                title="${c.name}"
+                onclick="setFileColor(${idx}, '${c.hex}')"></button>
+      `).join('');
+
+      body.innerHTML = `
+        <div class="file-meta-card">
+          ${getMacDocSVG(file.color, file.ext)}
+          <div style="min-width:0; flex:1;">
+            <div class="row-title">${file.name}</div>
+            <div class="row-sub">${file.ext} Document • ${file.size || 'Local File'}</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="pop-eyebrow" style="margin-bottom:8px;">Finder Tag Color</div>
+          <div class="color-swatches">
+            ${swatchesHtml}
+            <input type="color" value="${file.color}" title="Custom Color"
+                   style="width:24px; height:24px; border:none; background:none; cursor:pointer;"
+                   onchange="setFileColor(${idx}, this.value)" />
+          </div>
+        </div>
+
+        <div class="file-actions">
+          ${file.dataUrl ? `<button class="action-btn primary" onclick="openStoredFile(${idx})">Open File ↗</button>` : ''}
+          <button class="action-btn" onclick="renameStoredFile(${idx})">Rename</button>
+          <button class="action-btn danger" onclick="removeStoredFile(${idx})">Remove</button>
+        </div>
+      `;
+
+      filePopover.classList.add('open');
+    }
+
+    function setFileColor(idx, hex) {
+      shelfFiles[idx].color = hex;
+      saveFiles();
+      openFileInspector(idx);
+    }
+
+    function openStoredFile(idx) {
+      const file = shelfFiles[idx];
+      if (!file || !file.dataUrl) return;
+      const win = window.open();
+      if (win) {
+        win.document.write(`<iframe src="${file.dataUrl}" frameborder="0" style="border:0; top:0; left:0; bottom:0; right:0; width:100%; height:100%;" allowfullscreen></iframe>`);
+      }
+    }
+
+    function renameStoredFile(idx) {
+      const current = shelfFiles[idx].name;
+      const next = prompt('Rename file label:', current);
+      if (next && next.trim()) {
+        shelfFiles[idx].name = next.trim();
+        saveFiles();
+        openFileInspector(idx);
+      }
+    }
+
+    function removeStoredFile(idx) {
+      shelfFiles.splice(idx, 1);
+      saveFiles();
+      selectedFileIdx = null;
+      filePopover.classList.remove('open');
+      renderFilesGrid();
+    }
+
+    document.getElementById('closeFilePopoverBtn').addEventListener('click', () => {
+      selectedFileIdx = null;
+      filePopover.classList.remove('open');
+      renderFilesGrid();
+      scheduleRightClose();
+    });
+
+    const finderFileInput = document.getElementById('finderFileInput');
+    document.getElementById('addFinderFileBtn').addEventListener('click', () => {
+      if (shelfFiles.length >= MAX_FILES) return;
+      isUploading = true;
+      finderFileInput.click();
+      window.addEventListener('focus', () => {
+        setTimeout(() => {
+          isUploading = false;
+          scheduleRightClose();
+        }, 400);
+      }, { once: true });
+    });
+
+    finderFileInput.addEventListener('change', (e) => {
+      isUploading = false;
+      const picked = Array.from(e.target.files || []);
+      const remainingSlots = MAX_FILES - shelfFiles.length;
+      const toAdd = picked.slice(0, remainingSlots);
+
+      toAdd.forEach((f, i) => {
+        const parts = f.name.split('.');
+        const ext = parts.length > 1 ? parts.pop().toUpperCase().slice(0, 4) : 'FILE';
+        const sizeKB = f.size < 1024 * 1024
+          ? `${Math.max(1, Math.round(f.size / 1024))} KB`
+          : `${(f.size / (1024 * 1024)).toFixed(1)} MB`;
+        const defaultColor = MAC_TAG_COLORS[(shelfFiles.length + i) % MAC_TAG_COLORS.length].hex;
+
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          shelfFiles.push({
+            name: f.name,
+            ext,
+            color: defaultColor,
+            size: sizeKB,
+            dataUrl: ev.target.result
+          });
+          saveFiles();
+          renderFilesGrid();
+        };
+        reader.readAsDataURL(f);
+      });
+
+      finderFileInput.value = '';
+    });
+
+    renderFilesGrid();
+
+    // --- 5. Left Bar App State & Widgets ---
+    let viewDate = new Date();
+    let todos = JSON.parse(localStorage.getItem('personal_os_todos')) || [
+      { text: 'Check calendar and plan the day', done: false },
+      { text: 'Review important emails', done: false },
+      { text: 'Make progress on a design project', done: false }
+    ];
+
+    function updateTodoBadge() {
+      const remaining = todos.filter(t => !t.done).length;
+      const badge = document.getElementById('todoBadge');
+      badge.textContent = remaining;
+      badge.style.display = remaining > 0 ? 'grid' : 'none';
+    }
+    updateTodoBadge();
+
+    function openWidget(name) {
+      clearTimeout(leftCloseTimer);
+      activeWidget = name;
+      document.body.classList.add('left-bar-visible');
+
+      barButtons.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.widget === name);
+      });
+
+      renderWidgetContent(name);
+      popover.classList.add('open');
+    }
+
+    document.getElementById('closePopoverBtn').addEventListener('click', () => {
+      activeWidget = null;
+      popover.classList.remove('open');
+      barButtons.forEach(btn => btn.classList.remove('active'));
+      scheduleLeftClose();
+    });
+
+    barButtons.forEach(btn => {
+      const name = btn.dataset.widget;
+      btn.addEventListener('mouseenter', () => openWidget(name));
+      btn.addEventListener('click', () => openWidget(name));
+    });
+
+    function renderWidgetContent(name) {
+      const eyebrow = document.getElementById('popEyebrow');
+      const title = document.getElementById('popTitle');
+      const body = document.getElementById('popBody');
+
+      if (name === 'schedule') {
+        const monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+        const y = viewDate.getFullYear();
+        const m = viewDate.getMonth();
+        const today = new Date();
+        const firstDay = new Date(y, m, 1).getDay();
+        const daysInMonth = new Date(y, m + 1, 0).getDate();
+        const prevDays = new Date(y, m, 0).getDate();
+
+        eyebrow.textContent = 'Your Schedule';
+        title.innerHTML = `
+          <span>${monthNames[m]} ${y}</span>
+          <span class="cal-nav" style="margin-left:6px;">
+            <button class="cal-btn" onclick="shiftMonth(-1)">‹</button>
+            <button class="cal-btn" onclick="shiftMonth(1)">›</button>
+          </span>
+        `;
+
+        let cells = ['SU','MO','TU','WE','TH','FR','SA'].map(d => `<div class="cal-day-name">${d}</div>`).join('');
+        for (let i = firstDay - 1; i >= 0; i--) cells += `<div class="cal-date">${prevDays - i}</div>`;
+        for (let d = 1; d <= daysInMonth; d++) {
+          const isToday = d === today.getDate() && m === today.getMonth() && y === today.getFullYear();
+          cells += `<div class="cal-date current-month ${isToday ? 'today' : ''}">${d}</div>`;
+        }
+
+        body.innerHTML = `
+          <div class="cal-grid">${cells}</div>
+          <div class="agenda-box">
+            <div class="pop-eyebrow">Today's Agenda</div>
+            <div class="agenda-row"><span class="agenda-time">09:30</span><span class="dot"></span><span>Studio / project work</span></div>
+            <div class="agenda-row"><span class="agenda-time">13:00</span><span class="dot"></span><span>Review messages &amp; tasks</span></div>
+            <div class="agenda-row"><span class="agenda-time">16:30</span><span class="dot"></span><span>Personal time</span></div>
+          </div>
+        `;
+      }
+
+      if (name === 'focus') {
+        eyebrow.textContent = 'Focus Checklist';
+        title.textContent = 'A few things to keep moving';
+        const itemsHtml = todos.map((t, i) => `
+          <div class="todo-row ${t.done ? 'done' : ''}">
+            <label class="todo-label">
+              <input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTodo(${i})" />
+              <span>${t.text}</span>
+            </label>
+            <button class="del-btn" onclick="deleteTodo(${i})" title="Remove">✕</button>
+          </div>
+        `).join('');
+
+        body.innerHTML = `
+          ${itemsHtml}
+          <form class="add-form" onsubmit="addTodo(event)">
+            <input type="text" id="newTodoInput" placeholder="Add a task..." />
+            <button type="submit">Add</button>
+          </form>
+        `;
+      }
+
+      if (name === 'inbox') {
+        eyebrow.textContent = 'Inbox • Demo Data';
+        title.textContent = 'Recent activity';
+        body.innerHTML = `
+          <div class="row-card">
+            <div class="row-left"><div class="avatar">C</div><div><div class="row-title">Carleton — Course update</div><div class="row-sub">New announcement in your course.</div></div></div>
+            <span class="row-sub">2h</span>
+          </div>
+          <div class="row-card">
+            <div class="row-left"><div class="avatar">G</div><div><div class="row-title">Google — Weekly summary</div><div class="row-sub">Your week at a glance is ready.</div></div></div>
+            <span class="row-sub">5h</span>
+          </div>
+          <div class="row-card">
+            <div class="row-left"><div class="avatar">✉</div><div><div class="row-title">Inbox — Follow-up</div><div class="row-sub">A message you may want to reply to.</div></div></div>
+            <span class="row-sub">1d</span>
+          </div>
+        `;
+      }
+
+      if (name === 'watch') {
+        eyebrow.textContent = 'Watch Next';
+        title.textContent = 'Fresh from YouTube';
+        body.innerHTML = `
+          <a class="row-card" href="https://youtube.com" target="_blank" rel="noopener">
+            <div class="row-left"><div class="avatar">▶</div><div><div class="row-title">Product design &amp; creative thinking</div><div class="row-sub">DESIGN · OPEN YOUTUBE ↗</div></div></div>
+          </a>
+          <a class="row-card" href="https://youtube.com" target="_blank" rel="noopener">
+            <div class="row-left"><div class="avatar">▶</div><div><div class="row-title">Technology shaping tomorrow</div><div class="row-sub">TECHNOLOGY · OPEN YOUTUBE ↗</div></div></div>
+          </a>
+          <a class="row-card" href="https://youtube.com" target="_blank" rel="noopener">
+            <div class="row-left"><div class="avatar">▶</div><div><div class="row-title">Motorsport &amp; race-weekend analysis</div><div class="row-sub">F1 · OPEN YOUTUBE ↗</div></div></div>
+          </a>
+        `;
+      }
+
+      if (name === 'market') {
+        eyebrow.textContent = 'Market Watch • Illustrative';
+        title.textContent = 'Your watchlist';
+        body.innerHTML = `
+          <div class="row-card"><div><div class="row-title">NVDA</div><div class="row-sub">NVIDIA</div></div><span class="pos">+1.82%</span></div>
+          <div class="row-card"><div><div class="row-title">AAPL</div><div class="row-sub">Apple</div></div><span class="pos">+0.64%</span></div>
+          <div class="row-card"><div><div class="row-title">MSFT</div><div class="row-sub">Microsoft</div></div><span class="neg">−0.21%</span></div>
+          <div class="row-card"><div><div class="row-title">^GSPC</div><div class="row-sub">S&amp;P 500</div></div><span class="pos">+0.38%</span></div>
+        `;
+      }
+
+      if (name === 'links') {
+        eyebrow.textContent = 'Quick Access';
+        title.textContent = 'Your shortcuts';
+        body.innerHTML = `
+          <div class="links-grid">
+            <a class="link-tile" href="https://mail.google.com" target="_blank" rel="noopener">Gmail <span>MAIL</span></a>
+            <a class="link-tile" href="https://youtube.com" target="_blank" rel="noopener">YouTube <span>VIDEOS</span></a>
+            <a class="link-tile" href="https://brightspace.carleton.ca" target="_blank" rel="noopener">Brightspace <span>SCHOOL</span></a>
+            <a class="link-tile" href="https://calendar.google.com" target="_blank" rel="noopener">Calendar <span>SCHEDULE</span></a>
+            <a class="link-tile" href="https://drive.google.com" target="_blank" rel="noopener">Drive <span>FILES</span></a>
+            <a class="link-tile" href="https://github.com" target="_blank" rel="noopener">GitHub <span>PROJECTS</span></a>
+          </div>
+        `;
+      }
+
+      if (name === 'settings') {
+        eyebrow.textContent = 'Personal OS';
+        title.textContent = 'Wallpaper & Bars Settings';
+        body.innerHTML = `
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-name">Always Show Left Bar</div>
+              <div class="setting-desc">Off: slides in at left screen edge</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" ${leftBarAlwaysShown ? 'checked' : ''} onchange="toggleLeftBarMode(this.checked)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-name">Always Show Right Files Bar</div>
+              <div class="setting-desc">Off: slides in at right screen edge</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" ${rightBarAlwaysShown ? 'checked' : ''} onchange="toggleRightBarMode(this.checked)" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-name">Background Photo</div>
+              <div class="setting-desc">Upload a custom desktop wallpaper</div>
+            </div>
+            <button class="action-btn" onclick="triggerUpload()">＋ Upload</button>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-name">Background Shading</div>
+              <div class="setting-desc">Mode: ${contrastLabels[contrastIdx]}</div>
+            </div>
+            <button class="action-btn" onclick="cycleContrast()">Cycle</button>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-name">Reset Wallpaper</div>
+              <div class="setting-desc">Restore default dark gradient</div>
+            </div>
+            <button class="action-btn danger" onclick="resetWallpaper()">Reset</button>
+          </div>
+        `;
+      }
+    }
+
+    function triggerUpload() {
+      isUploading = true;
+      bgInput.click();
+      window.addEventListener('focus', () => {
+        setTimeout(() => {
+          isUploading = false;
+          scheduleLeftClose();
+        }, 400);
+      }, { once: true });
+    }
+
+    function shiftMonth(delta) {
+      viewDate.setMonth(viewDate.getMonth() + delta);
+      renderWidgetContent('schedule');
+    }
+
+    function toggleTodo(idx) {
+      todos[idx].done = !todos[idx].done;
+      localStorage.setItem('personal_os_todos', JSON.stringify(todos));
+      updateTodoBadge();
+      renderWidgetContent('focus');
+    }
+
+    function deleteTodo(idx) {
+      todos.splice(idx, 1);
+      localStorage.setItem('personal_os_todos', JSON.stringify(todos));
+      updateTodoBadge();
+      renderWidgetContent('focus');
+    }
+
+    function addTodo(e) {
+      e.preventDefault();
+      const input = document.getElementById('newTodoInput');
+      if (!input.value.trim()) return;
+      todos.push({ text: input.value.trim(), done: false });
+      localStorage.setItem('personal_os_todos', JSON.stringify(todos));
+      updateTodoBadge();
+      renderWidgetContent('focus');
+    }
+  </script>
+</body>
+</html>
